@@ -1,0 +1,12 @@
+# HELP devsecops_findings Findings reported by each scanner, by normalised severity
+# TYPE devsecops_findings gauge
+devsecops_findings{tool="zap",severity="critical",commit="9a149ca"} 0
+devsecops_findings{tool="zap",severity="high",commit="9a149ca"} 0
+devsecops_findings{tool="zap",severity="medium",commit="9a149ca"} 0
+devsecops_findings{tool="zap",severity="low",commit="9a149ca"} 0
+# HELP devsecops_gate_blocked 1 if the security gate blocked the pipeline
+# TYPE devsecops_gate_blocked gauge
+devsecops_gate_blocked{commit="9a149ca"} 0
+# HELP devsecops_last_run_timestamp_seconds Last gate execution
+# TYPE devsecops_last_run_timestamp_seconds gauge
+devsecops_last_run_timestamp_seconds 1796768488

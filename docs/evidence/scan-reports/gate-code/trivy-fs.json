@@ -1,0 +1,142 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "ReportID": "01a257bc-3497-71ca-8e3f-9ff585f16dd9",
+  "CreatedAt": "2026-12-08T22:18:01.75111873Z",
+  "ArtifactID": "sha256:271eaef2e57ce7fcca8f441c3ef3b30323a030af17fc11c4f6e6b487d8edb4ac",
+  "ArtifactName": ".",
+  "ArtifactType": "repository",
+  "Metadata": {
+    "RepoURL": "https://github.com/bedistekayaa/webmail-devsecops",
+    "Branch": "main",
+    "Commit": "9a149ca1498a9585a76731fb4d0b53bb5a757751",
+    "CommitMsg": "Faster inbox search (SQL injection fixed before merge) (#1)\n\n* Faster inbox search\n\n* Fix SQL injection: use a parameterized query in search_inbox\n\n---------\n\nCo-authored-by: bedistekayaa \u003c219707409+bedistekayaa@users.noreply.github.com\u003e",
+    "Author": "bedistekayaa \u003c219707409+bedistekayaa@users.noreply.github.com\u003e",
+    "Committer": "GitHub \u003cnoreply@github.com\u003e"
+  },
+  "Results": [
+    {
+      "Target": "requirements.txt",
+      "Class": "lang-pkgs",
+      "Type": "pip",
+      "Packages": [
+        {
+          "Name": "flask",
+          "Identifier": {
+            "PURL": "pkg:pypi/flask@3.1.3",
+            "UID": "44759dfd6d88f731"
+          },
+          "Version": "3.1.3",
+          "Locations": [
+            {
+              "StartLine": 1,
+              "EndLine": 1
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "gunicorn",
+          "Identifier": {
+            "PURL": "pkg:pypi/gunicorn@27.0.1",
+            "UID": "95c585e26e67bc8c"
+          },
+          "Version": "27.0.1",
+          "Locations": [
+            {
+              "StartLine": 3,
+              "EndLine": 3
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "opentelemetry-exporter-otlp-proto-http",
+          "Identifier": {
+            "PURL": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.46.1",
+            "UID": "e6c333aec0f12f98"
+          },
+          "Version": "1.46.1",
+          "Locations": [
+            {
+              "StartLine": 6,
+              "EndLine": 6
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "opentelemetry-instrumentation-flask",
+          "Identifier": {
+            "PURL": "pkg:pypi/opentelemetry-instrumentation-flask@0.67b1",
+            "UID": "96c4b9d50e0ecfda"
+          },
+          "Version": "0.67b1",
+          "Locations": [
+            {
+              "StartLine": 7,
+              "EndLine": 7
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "opentelemetry-sdk",
+          "Identifier": {
+            "PURL": "pkg:pypi/opentelemetry-sdk@1.46.1",
+            "UID": "3ca4524f8e3e1a80"
+          },
+          "Version": "1.46.1",
+          "Locations": [
+            {
+              "StartLine": 5,
+              "EndLine": 5
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "prometheus-client",
+          "Identifier": {
+            "PURL": "pkg:pypi/prometheus-client@0.26.0",
+            "UID": "3b2e8109596d2cd0"
+          },
+          "Version": "0.26.0",
+          "Locations": [
+            {
+              "StartLine": 4,
+              "EndLine": 4
+            }
+          ],
+          "AnalyzedBy": "pip"
+        },
+        {
+          "Name": "werkzeug",
+          "Identifier": {
+            "PURL": "pkg:pypi/werkzeug@3.1.9",
+            "UID": "bc8141a06942c1c5"
+          },
+          "Version": "3.1.9",
+          "Locations": [
+            {
+              "StartLine": 2,
+              "EndLine": 2
+            }
+          ],
+          "AnalyzedBy": "pip"
+        }
+      ]
+    },
+    {
+      "Target": "Dockerfile",
+      "Class": "config",
+      "Type": "dockerfile",
+      "MisconfSummary": {
+        "Successes": 27,
+        "Failures": 0
+      }
+    }
+  ]
+}

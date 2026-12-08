@@ -3,3 +3,5 @@ tests/
 reports/
 load/
 monitoring/
+# Generated evidence (scanner reports, screenshots), not source code
+docs/
