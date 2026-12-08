@@ -1,0 +1,113 @@
+# Custom SAST rules for the webmail (in addition to the p/python, p/flask,
+# p/secrets and p/owasp-top-ten registry rulesets).
+# Severity mapping used by security/gate.sh: ERROR = high (blocks),
+# WARNING = medium (reported), INFO = low (reported).
+rules:
+  - id: webmail-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL query passed to execute() is not a constant string (built with an
+      f-string, concatenation, % or .format). Use a parameterized query:
+      execute("... WHERE x = ?", (value,)).
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+      confidence: HIGH
+    # Semgrep's constant propagation lets "..." also match variables and
+    # implicit concatenations that hold a literal string, so only queries
+    # containing dynamic data are reported.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.execute($SQL, ...)
+          - pattern: $DB.executemany($SQL, ...)
+          - pattern: $DB.executescript($SQL)
+      - pattern-not: $DB.$METHOD("...", ...)
+
+  - id: webmail-flask-debug-enabled
+    languages: [python]
+    severity: ERROR
+    message: Flask debug mode exposes the Werkzeug debugger (remote code execution).
+    metadata: {category: security, cwe: "CWE-489: Active Debug Code"}
+    pattern-either:
+      - pattern: $APP.run(..., debug=True, ...)
+      - pattern: $APP.config["DEBUG"] = True
+      - pattern: $APP.debug = True
+
+  - id: webmail-hardcoded-secret-key
+    languages: [python]
+    severity: ERROR
+    message: Hard-coded Flask SECRET_KEY. Read it from the environment / a secret store.
+    metadata: {category: security, cwe: "CWE-798: Use of Hard-coded Credentials"}
+    pattern-either:
+      - pattern: $APP.secret_key = "..."
+      - pattern: $APP.config["SECRET_KEY"] = "..."
+      - pattern: $APP.config.update(..., SECRET_KEY="...", ...)
+    paths:
+      exclude: [tests/]
+
+  - id: webmail-ssti-render-template-string
+    languages: [python]
+    severity: ERROR
+    message: render_template_string() with dynamic content can lead to server-side template injection.
+    metadata: {category: security, cwe: "CWE-1336: Template Injection"}
+    patterns:
+      - pattern: flask.render_template_string($X, ...)
+      - pattern-not: flask.render_template_string("...", ...)
+
+  - id: webmail-xss-markup-safe
+    languages: [python]
+    severity: WARNING
+    message: Markup()/|safe disables HTML escaping; never use it on e-mail content.
+    metadata: {category: security, cwe: "CWE-79: Cross-site Scripting"}
+    pattern-either:
+      - pattern: markupsafe.Markup($X)
+      - pattern: flask.Markup($X)
+
+  - id: webmail-jinja-safe-filter
+    languages: [generic]
+    severity: WARNING
+    message: The |safe filter disables auto-escaping in the template (XSS risk).
+    metadata: {category: security, cwe: "CWE-79: Cross-site Scripting"}
+    pattern: "{{ ... | safe }}"
+    paths:
+      include: ["*.html"]
+
+  - id: webmail-command-injection
+    languages: [python]
+    severity: ERROR
+    message: Shell command built with shell=True or os.system (command injection).
+    metadata: {category: security, cwe: "CWE-78: OS Command Injection"}
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+
+  - id: webmail-open-redirect
+    languages: [python]
+    severity: WARNING
+    message: Redirect to a URL taken from the request (open redirect / phishing).
+    metadata: {category: security, cwe: "CWE-601: Open Redirect"}
+    pattern-either:
+      - pattern: flask.redirect(flask.request.args.get(...))
+      - pattern: flask.redirect(flask.request.form.get(...))
+      - pattern: flask.redirect(flask.request.args[...])
+
+  - id: webmail-weak-hash
+    languages: [python]
+    severity: WARNING
+    message: MD5/SHA1 are not suitable for passwords; use werkzeug.security.generate_password_hash.
+    metadata: {category: security, cwe: "CWE-328: Use of Weak Hash"}
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+
+  - id: webmail-insecure-cookie
+    languages: [python]
+    severity: WARNING
+    message: Session cookie protections disabled.
+    metadata: {category: security, cwe: "CWE-1004: Sensitive Cookie Without HttpOnly"}
+    pattern-either:
+      - pattern: $APP.config.update(..., SESSION_COOKIE_HTTPONLY=False, ...)
+      - pattern: $APP.config["SESSION_COOKIE_HTTPONLY"] = False

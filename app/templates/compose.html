@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Compose</h1>
+<form method="post" action="{{ url_for('compose') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>To <input name="to" required></label>
+  <label>Subject <input name="subject" maxlength="200" required></label>
+  <label>Message <textarea name="body" rows="8" maxlength="10000"></textarea></label>
+  <button type="submit">Send</button>
+</form>
+{% endblock %}

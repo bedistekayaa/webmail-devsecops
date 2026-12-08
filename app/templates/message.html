@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ msg.subject }}</h1>
+<p><strong>From:</strong> {{ msg.sender }} &nbsp; <strong>To:</strong> {{ msg.recipient }} &nbsp; <strong>Date:</strong> {{ msg.created_at }}</p>
+<pre class="body">{{ msg.body }}</pre>
+{% endblock %}

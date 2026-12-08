@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Secure Webmail</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <strong>Secure Webmail</strong>
+    {% if user %}
+    <nav>
+      <a href="{{ url_for('inbox') }}">Inbox</a>
+      <a href="{{ url_for('sent') }}">Sent</a>
+      <a href="{{ url_for('compose') }}">Compose</a>
+      <form method="post" action="{{ url_for('logout') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Logout ({{ user }})</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+  <main>
+    {% for msg in get_flashed_messages() %}<p class="flash">{{ msg }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

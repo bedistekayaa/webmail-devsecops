@@ -1,0 +1,19 @@
+# Risk-acceptance register for Trivy (SCA / image scans).
+# Every entry needs: the exact package (purl), a justification and an expiry
+# date, after which the finding blocks the pipeline again and must be reviewed.
+vulnerabilities:
+  - id: CVE-2025-47273
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: >-
+      False positive: Trivy infers setuptools 70.3.0 from the Python runtime
+      itself (no file path). python:3.13-slim ships no setuptools and the
+      image contains none (checked with find / -name '*setuptools*').
+    expired_at: 2027-06-30
+  - id: CVE-2026-59890
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: Same false positive as CVE-2025-47273.
+    expired_at: 2027-06-30
+  - id: GHSA-xmj3-9gf7-h52w
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    statement: Same false positive as CVE-2025-47273.
+    expired_at: 2027-06-30

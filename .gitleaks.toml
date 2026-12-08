@@ -1,0 +1,16 @@
+# Gitleaks configuration: default rule set + project allow-list.
+title = "webmail gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Example / test values that are not real secrets"
+paths = [
+  '''\.env\.example$''',
+  '''reports/''',
+]
+regexes = [
+  '''test-only-password''',
+  '''change-me''',
+]

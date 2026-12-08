@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # custom label of the self-hosted runner installed on the test VM
+  labels:
+    - webmail-test

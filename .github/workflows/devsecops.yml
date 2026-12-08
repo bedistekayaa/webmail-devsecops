@@ -1,0 +1,294 @@
+# DevSecOps + Observability pipeline for the Secure Webmail
+#
+#  push / PR ─┬─ tests ─────────┐
+#             ├─ secrets (Gitleaks) ─┤
+#             ├─ sast (Semgrep) ─────┼─ gate:code ─┐  (PR: stops here + PR comment)
+#             └─ sca (Trivy fs+SBOM) ┘             │
+#  main only:                                      └─ build ─ trivy image ─ gate:image ─ deploy (test env)
+#                                                       └─ dast (OWASP ZAP) ─ gate:dast ─ load test (k6)
+#  always:  security-metrics -> Pushgateway -> Prometheus -> Grafana + Alertmanager
+name: DevSecOps pipeline
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devsecops-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SEMGREP_IMAGE: semgrep/semgrep:1.187.0
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.17.1
+  K6_IMAGE: grafana/k6:2.4.0
+
+jobs:
+  # ---------------------------------------------------------------- tests
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest --cov=app --cov-report=xml:reports/coverage.xml --junitxml=reports/junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reports-tests
+          path: reports/
+
+  # ------------------------------------------------------- secret scanning
+  secrets:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # scan the whole Git history, not only HEAD
+      - name: Gitleaks
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo \
+            --config /repo/.gitleaks.toml --redact \
+            --report-format json --report-path /repo/reports/gitleaks.json --exit-code 0
+          echo "Secrets found: $(jq length reports/gitleaks.json)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-secrets
+          path: reports/
+
+  # ------------------------------------------------------------------ SAST
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload SARIF to the GitHub "Security" tab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Semgrep
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan \
+            --config p/python --config p/flask --config p/owasp-top-ten \
+            --config security/semgrep \
+            --metrics=off \
+            --json --output reports/semgrep.json \
+            --sarif-output reports/semgrep.sarif
+          echo "Semgrep findings: $(jq '.results | length' reports/semgrep.json)"
+      - name: Upload SARIF to GitHub code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        continue-on-error: true   # needs a public repo or GitHub Advanced Security
+        with:
+          sarif_file: reports/semgrep.sarif
+          category: semgrep
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-sast
+          path: reports/
+
+  # ------------------------------------------------------------------- SCA
+  sca:
+    name: SCA + IaC (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Trivy filesystem scan (dependencies + Dockerfile/compose misconfig)
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs \
+            --scanners vuln,misconfig --ignorefile .trivyignore.yaml \
+            --format json --output reports/trivy-fs.json .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs \
+            --format cyclonedx --output reports/sbom.cdx.json .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-sca
+          path: reports/
+
+  # ------------------------------------------------- security gate (code)
+  gate-code:
+    name: Security gate (code)
+    needs: [tests, secrets, sast, sca]
+    # run even when the unit tests fail, so the security report is always produced
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write     # comment the gate result on the PR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: reports-*
+          merge-multiple: true
+          path: reports
+      - name: Apply blocking policy
+        run: bash security/gate.sh code reports
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file reports/gate-code.md
+      - name: Fail if an upstream job failed
+        if: always()
+        run: |
+          echo "tests=${{ needs.tests.result }} secrets=${{ needs.secrets.result }} sast=${{ needs.sast.result }} sca=${{ needs.sca.result }}"
+          [ "${{ needs.tests.result }}" = success ] && [ "${{ needs.secrets.result }}" = success ] \
+            && [ "${{ needs.sast.result }}" = success ] && [ "${{ needs.sca.result }}" = success ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gate-code
+          path: |
+            reports/gate-code.md
+            reports/security-metrics-code.prom
+            reports/semgrep.json
+            reports/gitleaks.json
+            reports/trivy-fs.json
+            reports/sbom.cdx.json
+
+  # ----------------------------------- build, image scan, deploy (test env)
+  deploy:
+    name: Build, scan image & deploy to test
+    needs: gate-code
+    if: needs.gate-code.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, linux, webmail-test]
+    environment: test
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image
+        run: docker build -t "webmail:${IMAGE_TAG}" .
+      - name: Trivy image scan
+        run: |
+          mkdir -p reports
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/src" -v trivy-cache:/root/.cache -w /src "$TRIVY_IMAGE" image \
+            --scanners vuln,secret --ignorefile .trivyignore.yaml \
+            --format json --output reports/trivy-image.json "webmail:${IMAGE_TAG}"
+      - name: Security gate (image)
+        run: bash security/gate.sh image reports
+      - name: Deploy with Docker Compose
+        env:
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          GF_ADMIN_PASSWORD: ${{ secrets.GF_ADMIN_PASSWORD }}
+        run: |
+          # deploy from a stable directory outside the job workspace
+          DEPLOY_DIR="$HOME/webmail-deploy"
+          mkdir -p "$DEPLOY_DIR"
+          rsync -a --delete --exclude .git --exclude reports --exclude .env ./ "$DEPLOY_DIR/"
+          cd "$DEPLOY_DIR"
+          umask 077
+          {
+            echo "SECRET_KEY=${SECRET_KEY}"
+            echo "DEMO_PASSWORD=${DEMO_PASSWORD}"
+            echo "GF_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD}"
+            echo "IMAGE_TAG=${IMAGE_TAG}"
+            echo "APP_BIND=0.0.0.0"
+            echo "ADMIN_BIND=${{ vars.ADMIN_BIND || '127.0.0.1' }}"
+          } > .env
+          docker compose up -d --no-build --remove-orphans
+          # reload Prometheus rules/targets if they changed
+          curl -fsS -X POST http://127.0.0.1:9090/-/reload || true
+      - name: Wait for the webmail to be healthy
+        run: |
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && exit 0
+            sleep 2
+          done
+          docker compose -f "$HOME/webmail-deploy/docker-compose.yml" logs webmail --tail 50
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gate-image
+          path: |
+            reports/gate-image.md
+            reports/security-metrics-image.prom
+            reports/trivy-image.json
+
+  # ------------------------------------------------------------------ DAST
+  dast:
+    name: DAST (OWASP ZAP baseline)
+    needs: deploy
+    runs-on: [self-hosted, linux, webmail-test]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ZAP baseline scan against the test environment
+        run: |
+          mkdir -p reports && chmod 777 reports
+          cp security/zap/zap-rules.tsv reports/
+          set +e
+          docker run --rm --network webmail-net -v "$PWD/reports:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t http://webmail:8000 -c zap-rules.tsv \
+            -J zap.json -r zap.html -w zap.md -I
+          rc=$?
+          set -e
+          # 0 = pass, 1 = FAIL rules, 2 = warnings; >= 3 means ZAP itself failed
+          [ "$rc" -lt 3 ] || exit "$rc"
+      - name: Security gate (DAST)
+        run: bash security/gate.sh dast reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gate-dast
+          path: |
+            reports/gate-dast.md
+            reports/security-metrics-dast.prom
+            reports/zap.json
+            reports/zap.html
+            reports/zap.md
+
+  # ------------------------------------------------------- performance gate
+  load-test:
+    name: Load test (k6 smoke)
+    needs: dast
+    runs-on: [self-hosted, linux, webmail-test]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: k6 (results streamed to Prometheus -> Grafana)
+        env:
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+        run: |
+          docker run --rm -i --network webmail-net \
+            -e BASE_URL=http://webmail:8000 -e DEMO_PASSWORD \
+            -e VUS=5 -e RAMP=20s -e HOLD=40s -e TESTID=ci-${{ github.run_number }} \
+            -e K6_PROMETHEUS_RW_SERVER_URL=http://prometheus:9090/api/v1/write \
+            -e K6_PROMETHEUS_RW_TREND_STATS="p(95),avg,max" \
+            "$K6_IMAGE" run -o experimental-prometheus-rw - < load/k6-load.js
+
+  # ------------------------- publish security results to the monitoring stack
+  security-metrics:
+    name: Publish security metrics
+    needs: [gate-code, deploy, dast]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, linux, webmail-test]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          merge-multiple: true
+          path: reports
+      - name: Push to Pushgateway
+        run: |
+          shopt -s nullglob
+          for f in reports/security-metrics-*.prom; do
+            stage=$(basename "$f" .prom); stage=${stage#security-metrics-}
+            curl -fsS --data-binary @"$f" "http://127.0.0.1:9091/metrics/job/devsecops/stage/${stage}"
+            echo "pushed $stage"
+          done

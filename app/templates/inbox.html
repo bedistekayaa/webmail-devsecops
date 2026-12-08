@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ folder }}</h1>
+{% if folder == "Inbox" %}
+<form method="get" action="{{ url_for('inbox') }}">
+  <input name="q" value="{{ query }}" placeholder="Search mail" maxlength="100">
+  <button type="submit">Search</button>
+</form>
+{% endif %}
+<table>
+  <thead><tr><th>From</th><th>To</th><th>Subject</th><th>Date</th></tr></thead>
+  <tbody>
+  {% for m in messages %}
+    <tr>
+      <td>{{ m.sender }}</td><td>{{ m.recipient }}</td>
+      <td><a href="{{ url_for('message', message_id=m.id) }}">{{ m.subject }}</a></td>
+      <td>{{ m.created_at }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4">No messages.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

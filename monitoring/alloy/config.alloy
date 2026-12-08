@@ -1,0 +1,60 @@
+// Collect the stdout/stderr of the containers of this stack (compose project
+// "webmail" only, not every container on the host) and ship it to Loki.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=webmail"]
+  }
+}
+
+discovery.relabel "containers" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.webmail.receiver]
+}
+
+// The webmail writes JSON logs: promote level and event to labels so that
+// security events (login_failed, csrf_rejected, ...) are easy to query.
+loki.process "webmail" {
+  stage.match {
+    selector = "{service=\"webmail\"}"
+
+    stage.json {
+      expressions = { level = "level", event = "event", trace_id = "trace_id" }
+    }
+
+    stage.labels {
+      values = { level = "", event = "" }
+    }
+
+    stage.structured_metadata {
+      values = { trace_id = "" }
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

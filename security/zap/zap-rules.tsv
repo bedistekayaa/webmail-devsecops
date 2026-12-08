@@ -1,0 +1,5 @@
+# ZAP baseline rule configuration: <rule id>	<IGNORE|INFO|WARN|FAIL>	<comment>
+# Our own gate (security/gate.sh) decides on blocking from the JSON report's
+# risk level; this file only silences documented false positives.
+10049	IGNORE	(Storable and Cacheable Content) - responses are Cache-Control: no-store
+10104	IGNORE	(User Agent Fuzzer) - informational only

@@ -1,0 +1,122 @@
+groups:
+  # ---------------------------------------------------------- recording rules
+  - name: webmail-recording
+    rules:
+      - record: webmail:request_rate:1m
+        expr: sum(rate(webmail_http_requests_total[1m]))
+      - record: webmail:error_ratio:1m
+        expr: |
+          (sum(rate(webmail_http_requests_total{status=~"5.."}[1m])) or vector(0))
+            / clamp_min(sum(rate(webmail_http_requests_total[1m])), 1e-9)
+      - record: webmail:latency_p95:1m
+        expr: histogram_quantile(0.95, sum by (le) (rate(webmail_http_request_duration_seconds_bucket[1m])))
+
+  # ------------------------------------------------------------ availability
+  - name: webmail-availability
+    rules:
+      - alert: WebmailDown
+        expr: probe_success{job="blackbox-http"} == 0 or up{job="webmail"} == 0
+        for: 1m
+        labels: {severity: critical, team: ops}
+        annotations:
+          summary: "Webmail is unreachable ({{ $labels.instance }})"
+          description: "The availability probe has failed for more than 1 minute."
+
+      - alert: ScrapeTargetDown
+        expr: up == 0
+        for: 2m
+        labels: {severity: warning, team: ops}
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} / {{ $labels.instance }} is down"
+
+  # ------------------------------------------------------------- performance
+  - name: webmail-performance
+    rules:
+      - alert: HighErrorRate
+        expr: webmail:error_ratio:1m > 0.05
+        for: 2m
+        labels: {severity: critical, team: dev}
+        annotations:
+          summary: "More than 5% of webmail requests return 5xx"
+          description: "Error ratio is {{ $value | humanizePercentage }}."
+
+      - alert: HighLatencyP95
+        expr: webmail:latency_p95:1m > 0.5
+        for: 2m
+        labels: {severity: warning, team: dev}
+        annotations:
+          summary: "Webmail p95 latency above 500 ms"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+
+      # Anomaly detection: p95 latency more than 3 standard deviations above
+      # its own 30-minute baseline (catches regressions without a fixed limit)
+      - alert: LatencyAnomaly
+        expr: |
+          webmail:latency_p95:1m
+            > avg_over_time(webmail:latency_p95:1m[30m]) + 3 * stddev_over_time(webmail:latency_p95:1m[30m])
+          and webmail:request_rate:1m > 1
+        for: 2m
+        labels: {severity: warning, team: dev}
+        annotations:
+          summary: "Abnormal latency increase detected (z-score > 3)"
+
+      - alert: TrafficAnomaly
+        expr: |
+          webmail:request_rate:1m
+            > avg_over_time(webmail:request_rate:1m[30m]) + 3 * stddev_over_time(webmail:request_rate:1m[30m])
+          and webmail:request_rate:1m > 5
+        for: 1m
+        labels: {severity: info, team: ops}
+        annotations:
+          summary: "Unusual traffic spike on the webmail ({{ $value | humanize }} req/s)"
+
+      - alert: ContainerHighCPU
+        expr: sum by (name) (rate(container_cpu_usage_seconds_total{name="webmail-app"}[1m])) > 0.8
+        for: 2m
+        labels: {severity: warning, team: ops}
+        annotations:
+          summary: "webmail-app uses more than 80% of one CPU"
+
+      - alert: ContainerHighMemory
+        expr: container_memory_working_set_bytes{name="webmail-app"} / container_spec_memory_limit_bytes{name="webmail-app"} > 0.8
+        for: 2m
+        labels: {severity: warning, team: ops}
+        annotations:
+          summary: "webmail-app uses more than 80% of its memory limit"
+
+      - alert: HostHighCPU
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 85
+        for: 5m
+        labels: {severity: warning, team: ops}
+        annotations:
+          summary: "Host CPU above 85%"
+
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels: {severity: warning, team: ops}
+        annotations:
+          summary: "Less than 10% RAM available on the host"
+
+  # ---------------------------------------------------------------- security
+  - name: webmail-security
+    rules:
+      - alert: LoginBruteForce
+        expr: sum(rate(webmail_login_attempts_total{result="failure"}[2m])) * 60 > 10
+        for: 1m
+        labels: {severity: critical, team: security}
+        annotations:
+          summary: "Possible brute-force attack: more than 10 failed logins per minute"
+
+      - alert: SecurityGateBlocked
+        expr: devsecops_gate_blocked == 1
+        labels: {severity: critical, team: security}
+        annotations:
+          summary: "DevSecOps gate blocked stage {{ $labels.stage }} (commit {{ $labels.commit }})"
+          description: "See the GitHub Actions run summary for the findings."
+
+      - alert: CriticalVulnerabilitiesOpen
+        expr: sum by (tool) (devsecops_findings{severity="critical"}) > 0
+        labels: {severity: critical, team: security}
+        annotations:
+          summary: "{{ $value }} critical finding(s) reported by {{ $labels.tool }}"
