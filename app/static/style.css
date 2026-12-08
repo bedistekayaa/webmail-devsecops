@@ -9,3 +9,4 @@ th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
 .flash { background: #fff4ce; padding: .5rem; }
 .inline { display: inline; }
 .body { white-space: pre-wrap; background: #f6f6f6; padding: 1rem; }
+.hint { color: #666; font-size: .9rem; }

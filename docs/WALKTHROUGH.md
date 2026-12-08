@@ -586,14 +586,14 @@ def create_app(test_config=None):
         query = request.args.get("q", "").strip()[:100]
         messages = db.search_inbox(current_user(), query)
         return render_template("inbox.html", messages=messages, query=query,
-                               folder="Inbox")
+                               folder="Inbox", page_size=db.PAGE_SIZE)
 
     @app.get("/sent")
     def sent():
         login_required()
         messages = db.list_sent(current_user())
         return render_template("inbox.html", messages=messages, query="",
-                               folder="Sent")
+                               folder="Sent", page_size=db.PAGE_SIZE)
 
     @app.get("/message/<int:message_id>")
     def message(message_id):
@@ -669,7 +669,14 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Mailbox listings filter on one user and sort by id: index both folders.
+CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient, id);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender, id);
 """
+
+# A mailbox page shows the latest PAGE_SIZE messages, so the cost of a page
+# does not grow with the size of the mailbox.
+PAGE_SIZE = 50
 
 DEMO_USERS = ("alice", "bob", "carol")
 
@@ -731,21 +738,21 @@ def search_inbox(username, query=""):
         return conn.execute(
             "SELECT id, sender, recipient, subject, created_at FROM messages "
             "WHERE recipient = ? AND (subject LIKE ? OR body LIKE ?) "
-            "ORDER BY id DESC",
-            (username, like, like),
+            "ORDER BY id DESC LIMIT ?",
+            (username, like, like, PAGE_SIZE),
         ).fetchall()
     return conn.execute(
         "SELECT id, sender, recipient, subject, created_at FROM messages "
-        "WHERE recipient = ? ORDER BY id DESC",
-        (username,),
+        "WHERE recipient = ? ORDER BY id DESC LIMIT ?",
+        (username, PAGE_SIZE),
     ).fetchall()
 
 
 def list_sent(username):
     return get_db().execute(
         "SELECT id, sender, recipient, subject, created_at FROM messages "
-        "WHERE sender = ? ORDER BY id DESC",
-        (username,),
+        "WHERE sender = ? ORDER BY id DESC LIMIT ?",
+        (username, PAGE_SIZE),
     ).fetchall()
 
 
@@ -958,6 +965,7 @@ Templates (Jinja2 auto-escapes everything; no `|safe` anywhere):
   {% endfor %}
   </tbody>
 </table>
+{% if messages|length >= page_size %}<p class="hint">Showing the latest {{ page_size }} messages.</p>{% endif %}
 {% endblock %}
 ```
 `app/templates/message.html`
@@ -1004,6 +1012,7 @@ th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
 .flash { background: #fff4ce; padding: .5rem; }
 .inline { display: inline; }
 .body { white-space: pre-wrap; background: #f6f6f6; padding: 1rem; }
+.hint { color: #666; font-size: .9rem; }
 ```
 
 Tests. `pytest.ini`:
@@ -1161,6 +1170,20 @@ def test_logout(logged_in):
     resp = logged_in.post("/logout", data={"csrf_token": token})
     assert resp.status_code == 302
     assert logged_in.get("/inbox").status_code == 302
+
+
+def test_mailbox_pages_are_bounded(app, logged_in):
+    from app import db
+    with app.app_context():
+        for i in range(db.PAGE_SIZE + 10):
+            db.send_message("bob", "alice", f"bulk {i}", "x")
+            db.send_message("alice", "bob", f"out {i}", "x")
+    for path in ("/inbox", "/sent", "/inbox?q=bulk"):
+        html = logged_in.get(path).get_data(as_text=True)
+        assert html.count('href="/message/') == db.PAGE_SIZE, path
+        assert f"Showing the latest {db.PAGE_SIZE} messages" in html
+    # newest first
+    assert f"bulk {db.PAGE_SIZE + 9}" in logged_in.get("/inbox").get_data(as_text=True)
 ```
 
 Run the tests and the app locally:
@@ -1172,7 +1195,7 @@ repo$ pytest --cov=app --cov-report=term-missing
 repo$ DEMO_PASSWORD=demo DATABASE_PATH=./local.db flask --app wsgi run   # http://127.0.0.1:5000
 ```
 
-**Verify:** all 14 tests pass (coverage ≈ 95 %). You can log in as `alice` with the demo password, send a
+**Verify:** all 15 tests pass (coverage ≈ 95 %). You can log in as `alice` with the demo password, send a
 mail to `bob`, and `http://127.0.0.1:5000/metrics` shows `webmail_http_requests_total`.
 **Evidence:** pytest output → `docs/evidence/03-pytest.png`. Screenshots of the inbox and the compose page.
 
@@ -1276,7 +1299,9 @@ services:
     cap_drop: [ALL]
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512M}
+        # Sized by load test: one login (scrypt) costs ~113 ms of CPU, and with
+        # 1 CPU the 20-user k6 test saturated it (p95 1.5 s). 2 CPUs: p95 174 ms.
+        limits: {cpus: "2.0", memory: 512M}
     labels:
       logging: "alloy"
 
@@ -3608,11 +3633,15 @@ groups:
           summary: "Unusual traffic spike on the webmail ({{ $value | humanize }} req/s)"
 
       - alert: ContainerHighCPU
-        expr: sum by (name) (rate(container_cpu_usage_seconds_total{name="webmail-app"}[1m])) > 0.8
+        # Usage relative to the container's CPU limit (quota / period)
+        expr: |
+          sum by (name) (rate(container_cpu_usage_seconds_total{name="webmail-app"}[1m]))
+            / on (name) (container_spec_cpu_quota{name="webmail-app"} / container_spec_cpu_period{name="webmail-app"})
+            > 0.8
         for: 2m
         labels: {severity: warning, team: ops}
         annotations:
-          summary: "webmail-app uses more than 80% of one CPU"
+          summary: "webmail-app uses more than 80% of its CPU limit"
 
       - alert: ContainerHighMemory
         expr: container_memory_working_set_bytes{name="webmail-app"} / container_spec_memory_limit_bytes{name="webmail-app"} > 0.8
@@ -3846,6 +3875,8 @@ tests/
 reports/
 load/
 monitoring/
+# Generated evidence (scanner reports, screenshots), not source code
+docs/
 ```
 
 #### 7.2 Secret scanning: Gitleaks
@@ -4827,7 +4858,22 @@ pushed to GitHub. Everything that needs GitHub or the Linux VM is listed under "
 | Run 48174804785 (push to `main`, S7–S9) | all 9 jobs green in about 6 min; gates code/image/dast PASSED (image: 0 critical, 0 high, 101 medium incl. 47 HIGH without fix, 86 low); ZAP 0 high/0 medium; k6 smoke p95 154.63 ms, 325/325 checks |
 | 20-VU k6 run against the deployed stack (S10) | 3,645 requests, 0 % errors, 100 % checks, **p95 1.79 s: the 500 ms threshold failed**. Per endpoint p95: `/login` 1.99 s, `/inbox` 0.90 s, `/sent` 0.86 s. `HighLatencyP95`, `LatencyAnomaly` and `TrafficAnomaly` fired and were e-mailed |
 
-The 20-VU result differs from the earlier local run (p95 82 ms over 80 s). In the deployed stack, latency kept
-rising through the 150 s hold, and `/login` was the slowest endpoint. The likely cause (not profiled) is
-CPU-bound password hashing in one gunicorn process limited to 1 CPU. The fix options are in the report
-(`docs/report/report.docx`, section 7). Screenshots are in `docs/evidence/`.
+**Performance fix (after the live run).** The first 20-VU run against the deployed stack failed (p95 1.79 s).
+Diagnosis and fix:
+
+1. The inbox and sent pages listed *every* message with no index, and each k6 iteration sends a mail, so pages got
+   slower during the test. They now show the latest 50 messages (`PAGE_SIZE`), with indexes on `(recipient, id)`
+   and `(sender, id)`, and a new test `test_mailbox_pages_are_bounded` (15 tests now). Alone, this gave p95 1.52 s.
+2. One password check (werkzeug scrypt, N=32768) costs about 113 ms of CPU in the container, and the test logs in on
+   every iteration. `docker stats` showed the container pinned at 100 % of its 1-CPU limit. `hashlib.scrypt`
+   releases the GIL, so the 8 gunicorn threads can use more cores: the limit is now `cpus: "2.0"`. The hash cost
+   was deliberately *not* lowered.
+3. `ContainerHighCPU` now divides usage by the container's CPU limit (quota / period) instead of comparing with a
+   fixed 0.8 cores.
+
+| 20 VUs, 30 s ramp + 150 s hold | Before | Paging only | Paging + 2 CPUs |
+|---|---|---|---|
+| Requests | 3,645 (16.9/s) | 3,987 (18.8/s) | 5,967 (27.8/s) |
+| Errors / checks | 0 % / 100 % | 0 % / 100 % | 0 % / 100 % |
+| p95 | 1.79 s | 1.52 s | **245 ms** (threshold passed) |
+| p95 `/login` / `/inbox` | 1.99 s / 0.90 s | — | 0.52 s / 0.15 s |

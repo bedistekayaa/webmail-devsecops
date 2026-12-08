@@ -1,0 +1,11 @@
+    ✓ 'rate>0.99' rate=100.00%
+    ✗ 'p(95)<500' p(95)=1.52s
+    ✓ 'rate<0.01' rate=0.00%
+    ✓ logged in
+    ✓ inbox 200
+    ✓ message 200
+    ✓ search 200
+    ✓ sent
+    http_req_duration..............: avg=356.27ms min=2.01ms med=94.92ms max=4.79s p(90)=1s     p(95)=1.52s 
+    http_req_failed................: 0.00%  0 out of 3987
+    http_reqs......................: 3987   18.79033/s

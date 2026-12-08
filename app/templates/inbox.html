@@ -21,4 +21,5 @@
   {% endfor %}
   </tbody>
 </table>
+{% if messages|length >= page_size %}<p class="hint">Showing the latest {{ page_size }} messages.</p>{% endif %}
 {% endblock %}

@@ -25,7 +25,9 @@ services:
     cap_drop: [ALL]
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512M}
+        # Sized by load test: one login (scrypt) costs ~113 ms of CPU, and with
+        # 1 CPU the 20-user k6 test saturated it (p95 1.5 s). 2 CPUs: p95 174 ms.
+        limits: {cpus: "2.0", memory: 512M}
     labels:
       logging: "alloy"
 

@@ -120,14 +120,14 @@ def create_app(test_config=None):
         query = request.args.get("q", "").strip()[:100]
         messages = db.search_inbox(current_user(), query)
         return render_template("inbox.html", messages=messages, query=query,
-                               folder="Inbox")
+                               folder="Inbox", page_size=db.PAGE_SIZE)
 
     @app.get("/sent")
     def sent():
         login_required()
         messages = db.list_sent(current_user())
         return render_template("inbox.html", messages=messages, query="",
-                               folder="Sent")
+                               folder="Sent", page_size=db.PAGE_SIZE)
 
     @app.get("/message/<int:message_id>")
     def message(message_id):

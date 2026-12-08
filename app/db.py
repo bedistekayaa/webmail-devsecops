@@ -18,7 +18,14 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Mailbox listings filter on one user and sort by id: index both folders.
+CREATE INDEX IF NOT EXISTS idx_messages_recipient ON messages(recipient, id);
+CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender, id);
 """
+
+# A mailbox page shows the latest PAGE_SIZE messages, so the cost of a page
+# does not grow with the size of the mailbox.
+PAGE_SIZE = 50
 
 DEMO_USERS = ("alice", "bob", "carol")
 
@@ -80,21 +87,21 @@ def search_inbox(username, query=""):
         return conn.execute(
             "SELECT id, sender, recipient, subject, created_at FROM messages "
             "WHERE recipient = ? AND (subject LIKE ? OR body LIKE ?) "
-            "ORDER BY id DESC",
-            (username, like, like),
+            "ORDER BY id DESC LIMIT ?",
+            (username, like, like, PAGE_SIZE),
         ).fetchall()
     return conn.execute(
         "SELECT id, sender, recipient, subject, created_at FROM messages "
-        "WHERE recipient = ? ORDER BY id DESC",
-        (username,),
+        "WHERE recipient = ? ORDER BY id DESC LIMIT ?",
+        (username, PAGE_SIZE),
     ).fetchall()
 
 
 def list_sent(username):
     return get_db().execute(
         "SELECT id, sender, recipient, subject, created_at FROM messages "
-        "WHERE sender = ? ORDER BY id DESC",
-        (username,),
+        "WHERE sender = ? ORDER BY id DESC LIMIT ?",
+        (username, PAGE_SIZE),
     ).fetchall()
 
 

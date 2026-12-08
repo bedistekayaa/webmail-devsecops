@@ -105,3 +105,17 @@ def test_logout(logged_in):
     resp = logged_in.post("/logout", data={"csrf_token": token})
     assert resp.status_code == 302
     assert logged_in.get("/inbox").status_code == 302
+
+
+def test_mailbox_pages_are_bounded(app, logged_in):
+    from app import db
+    with app.app_context():
+        for i in range(db.PAGE_SIZE + 10):
+            db.send_message("bob", "alice", f"bulk {i}", "x")
+            db.send_message("alice", "bob", f"out {i}", "x")
+    for path in ("/inbox", "/sent", "/inbox?q=bulk"):
+        html = logged_in.get(path).get_data(as_text=True)
+        assert html.count('href="/message/') == db.PAGE_SIZE, path
+        assert f"Showing the latest {db.PAGE_SIZE} messages" in html
+    # newest first
+    assert f"bulk {db.PAGE_SIZE + 9}" in logged_in.get("/inbox").get_data(as_text=True)

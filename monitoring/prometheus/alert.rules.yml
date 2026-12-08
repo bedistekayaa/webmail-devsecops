@@ -71,11 +71,15 @@ groups:
           summary: "Unusual traffic spike on the webmail ({{ $value | humanize }} req/s)"
 
       - alert: ContainerHighCPU
-        expr: sum by (name) (rate(container_cpu_usage_seconds_total{name="webmail-app"}[1m])) > 0.8
+        # Usage relative to the container's CPU limit (quota / period)
+        expr: |
+          sum by (name) (rate(container_cpu_usage_seconds_total{name="webmail-app"}[1m]))
+            / on (name) (container_spec_cpu_quota{name="webmail-app"} / container_spec_cpu_period{name="webmail-app"})
+            > 0.8
         for: 2m
         labels: {severity: warning, team: ops}
         annotations:
-          summary: "webmail-app uses more than 80% of one CPU"
+          summary: "webmail-app uses more than 80% of its CPU limit"
 
       - alert: ContainerHighMemory
         expr: container_memory_working_set_bytes{name="webmail-app"} / container_spec_memory_limit_bytes{name="webmail-app"} > 0.8
