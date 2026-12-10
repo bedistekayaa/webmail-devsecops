@@ -4854,7 +4854,7 @@ pushed to GitHub. Everything that needs GitHub or the Linux VM is listed under "
 | Branch protection on `main` | 5 required checks (Unit tests, Gitleaks, Semgrep, Trivy, Security gate (code)), strict, applies to admins, no force push or deletion |
 | Run 48171304126 (push to `main`) | all 9 jobs green, including deploy, ZAP, k6 and metrics |
 | PR #1 `feature/fast-search` (S1–S6) | vulnerable `search_inbox` → Semgrep high 1 at `app/db.py:81` → gate **BLOCKED**, PR comment posted, code-scanning alert, unit test failed, merge **blocked**; `SecurityGateBlocked` e-mail to `security@` |
-| PR #1 fix commit | parameterised query → every check green → squash-merged as `9a149ca` |
+| PR #1 fix commit | parameterised query → every check green → squash-merged as `e5a59f0` |
 | Run 48174804785 (push to `main`, S7–S9) | all 9 jobs green in about 6 min; gates code/image/dast PASSED (image: 0 critical, 0 high, 101 medium incl. 47 HIGH without fix, 86 low); ZAP 0 high/0 medium; k6 smoke p95 154.63 ms, 325/325 checks |
 | 20-VU k6 run against the deployed stack (S10) | 3,645 requests, 0 % errors, 100 % checks, **p95 1.79 s: the 500 ms threshold failed**. Per endpoint p95: `/login` 1.99 s, `/inbox` 0.90 s, `/sent` 0.86 s. `HighLatencyP95`, `LatencyAnomaly` and `TrafficAnomaly` fired and were e-mailed |
 
@@ -4877,3 +4877,8 @@ Diagnosis and fix:
 | Errors / checks | 0 % / 100 % | 0 % / 100 % | 0 % / 100 % |
 | p95 | 1.79 s | 1.52 s | **245 ms** (threshold passed) |
 | p95 `/login` / `/inbox` | 1.99 s / 0.90 s | — | 0.52 s / 0.15 s |
+
+> **Commit IDs.** The history of `main` was rewritten on 2026-12-10 to clean up commit-message trailers; the
+> files did not change. Old → new: `2efbca9` → `e73a33b`, `65ba826` → `e97693e`, `9a149ca` → `e5a59f0`,
+> `342cd90` → `b0bf722`, `3056ca8` → `98ef4a1`. The scanner reports in `docs/evidence/scan-reports/` keep the
+> ID they were produced on (`9a149ca`, the same content as `e5a59f0`).
