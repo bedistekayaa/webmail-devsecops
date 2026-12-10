@@ -83,10 +83,15 @@ def get_user(username):
 def search_inbox(username, query=""):
     conn = get_db()
     if query:
-        sql = ("SELECT id, sender, recipient, subject, created_at FROM messages "
-               f"WHERE recipient = '{username}' AND subject LIKE '%{query}%' "
-               f"ORDER BY id DESC LIMIT {PAGE_SIZE}")
-        return conn.execute(sql).fetchall()   # SQL injection (CWE-89)
+        # Parameterized query; % and _ typed by the user are matched literally.
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        return conn.execute(
+            "SELECT id, sender, recipient, subject, created_at FROM messages "
+            "WHERE recipient = ? AND (subject LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') "
+            "ORDER BY id DESC LIMIT ?",
+            (username, like, like, PAGE_SIZE),
+        ).fetchall()
     return conn.execute(
         "SELECT id, sender, recipient, subject, created_at FROM messages "
         "WHERE recipient = ? ORDER BY id DESC LIMIT ?",
