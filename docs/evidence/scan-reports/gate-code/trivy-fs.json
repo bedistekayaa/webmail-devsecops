@@ -3,18 +3,18 @@
   "Trivy": {
     "Version": "0.77.0"
   },
-  "ReportID": "01a257bc-3497-71ca-8e3f-9ff585f16dd9",
-  "CreatedAt": "2026-12-08T22:18:01.75111873Z",
-  "ArtifactID": "sha256:271eaef2e57ce7fcca8f441c3ef3b30323a030af17fc11c4f6e6b487d8edb4ac",
+  "ReportID": "01a2619b-140c-7173-a77a-eca61df2f3fc",
+  "CreatedAt": "2026-12-10T20:18:02.892096894Z",
+  "ArtifactID": "sha256:a9ad23a2a9d2a35287e7fbeb2de0ce9be0939f8548c08cac2b50c06fe5705347",
   "ArtifactName": ".",
   "ArtifactType": "repository",
   "Metadata": {
     "RepoURL": "https://github.com/bedistekayaa/webmail-devsecops",
     "Branch": "main",
-    "Commit": "9a149ca1498a9585a76731fb4d0b53bb5a757751",
-    "CommitMsg": "Faster inbox search (SQL injection fixed before merge) (#1)\n\n* Faster inbox search\n\n* Fix SQL injection: use a parameterized query in search_inbox\n\n---------\n\nCo-authored-by: bedistekayaa \u003c219707409+bedistekayaa@users.noreply.github.com\u003e",
+    "Commit": "bd8059ef6c495d8eb1c2447c4db0b1cd278b0cdd",
+    "CommitMsg": "ci: apply the Node connection timeout to every job\n\nThe deploy job's artefact upload hit the same ETIMEDOUT on the WSL runner.",
     "Author": "bedistekayaa \u003c219707409+bedistekayaa@users.noreply.github.com\u003e",
-    "Committer": "GitHub \u003cnoreply@github.com\u003e"
+    "Committer": "bedistekayaa \u003c219707409+bedistekayaa@users.noreply.github.com\u003e"
   },
   "Results": [
     {

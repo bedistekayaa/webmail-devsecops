@@ -1,6 +1,6 @@
 ## :white_check_mark: Security gate `code`: PASSED
 
-Commit `9a149ca` - policy: block on secrets, critical > 0, high > 0 (mode: enforce)
+Commit `bd8059e` - policy: block on secrets, critical > 0, high > 0 (mode: enforce)
 
 | Tool | Critical | High | Medium | Low | Note |
 |------|---------:|-----:|-------:|----:|------|

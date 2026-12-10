@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:64493b15-f307-4f74-bbc2-56386b67c3fb",
+  "serialNumber": "urn:uuid:9ff0c013-a790-4df3-b764-b176e3bc4242",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-08T22:18:09+00:00",
+    "timestamp": "2026-12-10T20:18:06+00:00",
     "tools": {
       "components": [
         {
@@ -20,7 +20,7 @@
       ]
     },
     "component": {
-      "bom-ref": "00d1634b-769f-433c-ad1f-605663463563",
+      "bom-ref": "bd8c410f-d935-4c00-b12f-df6a0baacb05",
       "type": "application",
       "name": ".",
       "properties": [
@@ -33,7 +33,7 @@
   },
   "components": [
     {
-      "bom-ref": "6b5427ef-ba25-4ce3-988b-ecd6b2c8b8c2",
+      "bom-ref": "2f5d17a0-b33f-4f06-8ea1-0fa7f8d27a91",
       "type": "application",
       "name": "requirements.txt",
       "properties": [
@@ -141,13 +141,7 @@
   ],
   "dependencies": [
     {
-      "ref": "00d1634b-769f-433c-ad1f-605663463563",
-      "dependsOn": [
-        "6b5427ef-ba25-4ce3-988b-ecd6b2c8b8c2"
-      ]
-    },
-    {
-      "ref": "6b5427ef-ba25-4ce3-988b-ecd6b2c8b8c2",
+      "ref": "2f5d17a0-b33f-4f06-8ea1-0fa7f8d27a91",
       "dependsOn": [
         "pkg:pypi/flask@3.1.3",
         "pkg:pypi/gunicorn@27.0.1",
@@ -156,6 +150,12 @@
         "pkg:pypi/opentelemetry-sdk@1.46.1",
         "pkg:pypi/prometheus-client@0.26.0",
         "pkg:pypi/werkzeug@3.1.9"
+      ]
+    },
+    {
+      "ref": "bd8c410f-d935-4c00-b12f-df6a0baacb05",
+      "dependsOn": [
+        "2f5d17a0-b33f-4f06-8ea1-0fa7f8d27a91"
       ]
     },
     {

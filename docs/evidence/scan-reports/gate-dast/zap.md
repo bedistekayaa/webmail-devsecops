@@ -126,9 +126,9 @@ The response contents are not storable by caching components such as proxy serve
   * Attack: ``
   * Evidence: `no-store`
   * Other Info: ``
-* URL: http://webmail:8000/static/style.css
-  * Node Name: `http://webmail:8000/static/style.css`
-  * Method: `GET`
+* URL: http://webmail:8000/login
+  * Node Name: `http://webmail:8000/login ()(csrf_token,password,username)`
+  * Method: `POST`
   * Parameter: ``
   * Attack: ``
   * Evidence: `no-store`
@@ -177,8 +177,8 @@ It must have a status code that is defined as cacheable by default (200, 203, 20
 
 The given response has been identified as containing a session management token. The 'Other Info' field contains a set of header tokens that can be used in the Header Based Session Management Method. If the request is in a context which has a Session Management Method set to "Auto-Detect" then this rule will change the session management to use the tokens identified.
 
-* URL: http://webmail:8000/login
-  * Node Name: `http://webmail:8000/login`
+* URL: http://webmail:8000
+  * Node Name: `http://webmail:8000`
   * Method: `GET`
   * Parameter: `session`
   * Attack: ``

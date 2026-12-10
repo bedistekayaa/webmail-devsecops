@@ -734,10 +734,12 @@ def get_user(username):
 def search_inbox(username, query=""):
     conn = get_db()
     if query:
-        like = f"%{query}%"
+        # Parameterized query; % and _ typed by the user are matched literally.
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
         return conn.execute(
             "SELECT id, sender, recipient, subject, created_at FROM messages "
-            "WHERE recipient = ? AND (subject LIKE ? OR body LIKE ?) "
+            "WHERE recipient = ? AND (subject LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') "
             "ORDER BY id DESC LIMIT ?",
             (username, like, like, PAGE_SIZE),
         ).fetchall()
@@ -1184,6 +1186,12 @@ def test_mailbox_pages_are_bounded(app, logged_in):
         assert f"Showing the latest {db.PAGE_SIZE} messages" in html
     # newest first
     assert f"bulk {db.PAGE_SIZE + 9}" in logged_in.get("/inbox").get_data(as_text=True)
+
+
+def test_search_wildcards_are_literal(logged_in):
+    # "%" must not act as a wildcard that matches every message
+    html = logged_in.get("/inbox?q=%25").get_data(as_text=True)
+    assert 'href="/message/' not in html
 ```
 
 Run the tests and the app locally:
@@ -1195,7 +1203,7 @@ repo$ pytest --cov=app --cov-report=term-missing
 repo$ DEMO_PASSWORD=demo DATABASE_PATH=./local.db flask --app wsgi run   # http://127.0.0.1:5000
 ```
 
-**Verify:** all 15 tests pass (coverage ≈ 95 %). You can log in as `alice` with the demo password, send a
+**Verify:** all 16 tests pass (coverage ≈ 95 %). You can log in as `alice` with the demo password, send a
 mail to `bob`, and `http://127.0.0.1:5000/metrics` shows `webmail_http_requests_total`.
 **Evidence:** pytest output → `docs/evidence/03-pytest.png`. Screenshots of the inbox and the compose page.
 
@@ -4185,6 +4193,9 @@ env:
   K6_IMAGE: grafana/k6:2.4.0
   # the gate runs in a container on the self-hosted runner, so the host needs no jq
   GATE_IMAGE: alpine:3.22
+  # Node's connection "happy eyeballs" gives up on an address after 250 ms, which
+  # is too short on the WSL test host: artefact uploads/downloads hit ETIMEDOUT.
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
 
 jobs:
   # ---------------------------------------------------------------- tests
@@ -4445,7 +4456,25 @@ jobs:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, linux, webmail-test]
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # The self-hosted runner's network sometimes times out (ETIMEDOUT) while
+      # fetching artefact URLs, so the download is also retried twice.
+      - id: dl1
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          merge-multiple: true
+          path: reports
+      - id: dl2
+        if: steps.dl1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          merge-multiple: true
+          path: reports
+      - if: steps.dl1.outcome == 'failure' && steps.dl2.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-*
           merge-multiple: true
@@ -4795,7 +4824,7 @@ pushed to GitHub. Everything that needs GitHub or the Linux VM is listed under "
 
 | Check | Result |
 |---|---|
-| `pytest --cov=app` | **14 passed**, coverage 95 % |
+| `pytest --cov=app` | **16 passed**, coverage 95 % |
 | YAML parsing of all 13 YAML files, JSON parsing of the 3 dashboards | all OK |
 | `docker compose config` | OK |
 | `actionlint` on the workflow | no errors (after declaring the runner label and fixing one shellcheck warning) |
@@ -4852,10 +4881,11 @@ pushed to GitHub. Everything that needs GitHub or the Linux VM is listed under "
 |---|---|
 | Repository | public `bedistekayaa/webmail-devsecops`, environment `test` with 3 secrets, runner `wsl-webmail-test` (labels `self-hosted, Linux, X64, webmail-test`) |
 | Branch protection on `main` | 5 required checks (Unit tests, Gitleaks, Semgrep, Trivy, Security gate (code)), strict, applies to admins, no force push or deletion |
-| Run 48171304126 (push to `main`) | all 9 jobs green, including deploy, ZAP, k6 and metrics |
-| PR #1 `feature/fast-search` (S1–S6) | vulnerable `search_inbox` → Semgrep high 1 at `app/db.py:81` → gate **BLOCKED**, PR comment posted, code-scanning alert, unit test failed, merge **blocked**; `SecurityGateBlocked` e-mail to `security@` |
-| PR #1 fix commit | parameterised query → every check green → squash-merged as `e5a59f0` |
-| Run 48174804785 (push to `main`, S7–S9) | all 9 jobs green in about 6 min; gates code/image/dast PASSED (image: 0 critical, 0 high, 101 medium incl. 47 HIGH without fix, 86 low); ZAP 0 high/0 medium; k6 smoke p95 154.63 ms, 325/325 checks |
+| Run 48625348971 (push to `main`, `1133657`) | 8 jobs green including deploy, ZAP and k6; *Publish security metrics* hit `ETIMEDOUT` downloading artefacts on the self-hosted runner (fixed below) |
+| PR #1 `feature/fast-search` (S1–S6) | vulnerable `search_inbox` → Semgrep high 1 at `app/db.py:86` → gate **BLOCKED**, PR comment posted, code-scanning alert, unit test failed, merge **blocked**; `SecurityGateBlocked` e-mail to `security@` |
+| PR #1 fix commit | parameterised query, `%` and `_` matched literally (`ESCAPE`), new test `test_search_wildcards_are_literal` (16 tests) → every check green → merged (`0eebd1b`) |
+| PR #2, PR #3 (CI) | the runner's Node gave up on connections after 250 ms (`ETIMEDOUT`); `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2000` for the whole workflow, plus a retried artefact download |
+| Run 48638187124 (push to `main` `bd8059e`, S7–S9) | all 9 jobs green in about 6 min; gates code/image/dast PASSED (image: 0 critical, 0 high, 102 medium incl. 47 HIGH without fix, 86 low); ZAP 0 high/0 medium; k6 smoke p95 100.8 ms, 325/325 checks |
 | 20-VU k6 run against the deployed stack (S10) | 3,645 requests, 0 % errors, 100 % checks, **p95 1.79 s: the 500 ms threshold failed**. Per endpoint p95: `/login` 1.99 s, `/inbox` 0.90 s, `/sent` 0.86 s. `HighLatencyP95`, `LatencyAnomaly` and `TrafficAnomaly` fired and were e-mailed |
 
 **Performance fix (after the live run).** The first 20-VU run against the deployed stack failed (p95 1.79 s).
@@ -4878,7 +4908,5 @@ Diagnosis and fix:
 | p95 | 1.79 s | 1.52 s | **245 ms** (threshold passed) |
 | p95 `/login` / `/inbox` | 1.99 s / 0.90 s | — | 0.52 s / 0.15 s |
 
-> **Commit IDs.** The history of `main` was rewritten on 2026-12-10 to clean up commit-message trailers; the
-> files did not change. Old → new: `2efbca9` → `e73a33b`, `65ba826` → `e97693e`, `9a149ca` → `e5a59f0`,
-> `342cd90` → `b0bf722`, `3056ca8` → `98ef4a1`. The scanner reports in `docs/evidence/scan-reports/` keep the
-> ID they were produced on (`9a149ca`, the same content as `e5a59f0`).
+> The 20-VU load tests above were run on the same code before the repository was re-created; the scanner
+> reports in `docs/evidence/scan-reports/` come from run 48638187124 (`bd8059e`).
