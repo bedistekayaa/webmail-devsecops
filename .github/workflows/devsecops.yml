@@ -290,8 +290,30 @@ jobs:
     needs: [gate-code, deploy, dast]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, linux, webmail-test]
+    env:
+      # Node's connection "happy eyeballs" gives up on an address after 250 ms,
+      # which is too short on the WSL test host (ETIMEDOUT on artefact URLs).
+      NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # The self-hosted runner's network sometimes times out (ETIMEDOUT) while
+      # fetching artefact URLs, so the download is also retried twice.
+      - id: dl1
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          merge-multiple: true
+          path: reports
+      - id: dl2
+        if: steps.dl1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          merge-multiple: true
+          path: reports
+      - if: steps.dl1.outcome == 'failure' && steps.dl2.outcome == 'failure'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-*
           merge-multiple: true
