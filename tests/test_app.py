@@ -119,3 +119,9 @@ def test_mailbox_pages_are_bounded(app, logged_in):
         assert f"Showing the latest {db.PAGE_SIZE} messages" in html
     # newest first
     assert f"bulk {db.PAGE_SIZE + 9}" in logged_in.get("/inbox").get_data(as_text=True)
+
+
+def test_search_wildcards_are_literal(logged_in):
+    # "%" must not act as a wildcard that matches every message
+    html = logged_in.get("/inbox?q=%25").get_data(as_text=True)
+    assert 'href="/message/' not in html
