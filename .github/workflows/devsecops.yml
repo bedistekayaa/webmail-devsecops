@@ -31,6 +31,9 @@ env:
   K6_IMAGE: grafana/k6:2.4.0
   # the gate runs in a container on the self-hosted runner, so the host needs no jq
   GATE_IMAGE: alpine:3.22
+  # Node's connection "happy eyeballs" gives up on an address after 250 ms, which
+  # is too short on the WSL test host: artefact uploads/downloads hit ETIMEDOUT.
+  NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
 
 jobs:
   # ---------------------------------------------------------------- tests
@@ -290,10 +293,6 @@ jobs:
     needs: [gate-code, deploy, dast]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, linux, webmail-test]
-    env:
-      # Node's connection "happy eyeballs" gives up on an address after 250 ms,
-      # which is too short on the WSL test host (ETIMEDOUT on artefact URLs).
-      NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
     steps:
       # The self-hosted runner's network sometimes times out (ETIMEDOUT) while
       # fetching artefact URLs, so the download is also retried twice.
